@@ -1,0 +1,107 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  database:
+    image: postgres:15-alpine
+    container_name: snow-blog-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: snowblog
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-snowblog_password}
+      POSTGRES_DB: snowblog
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U snowblog"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - snow-blog-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: snow-blog-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - snow-blog-network
+
+  # Next.js Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: snow-blog-app
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://snowblog:${DB_PASSWORD:-snowblog_password}@database:5432/snowblog
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-your-secret-key}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: production
+    ports:
+      - "3000:3000"
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./uploads:/app/public/uploads
+      - ./logs:/app/logs
+    networks:
+      - snow-blog-network
+    command: >
+      sh -c "
+        npx prisma generate &&
+        npx prisma db push &&
+        npm run start
+      "
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: snow-blog-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - app
+    networks:
+      - snow-blog-network
+
+  # Certbot for SSL
+  certbot:
+    image: certbot/certbot
+    container_name: snow-blog-certbot
+    volumes:
+      - ./ssl:/etc/letsencrypt
+      - ./certbot:/var/www/certbot
+    command: certonly --webroot --webroot-path=/var/www/certbot --email your-email@example.com --agree-tos --no-eff-email -d your-domain.com
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  snow-blog-network:
+    driver: bridge

@@ -1,0 +1,12 @@
+# 音频文件目录
+
+此目录用于存放音效和背景音乐文件：
+
+- click.mp3 - 点击音效
+- hover.mp3 - 悬停音效  
+- success.mp3 - 成功音效
+- error.mp3 - 错误音效
+- ice-crack.mp3 - 冰裂纹音效
+- frozen-terminal.mp3 - 背景音乐
+
+注意：实际音频文件需要从外部获取或使用音频生成工具创建。
